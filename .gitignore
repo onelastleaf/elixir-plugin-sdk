@@ -1,0 +1,7 @@
+/_build/
+/deps/
+/doc/
+/cover/
+/.mix/
+/.hex/
+erl_crash.dump
