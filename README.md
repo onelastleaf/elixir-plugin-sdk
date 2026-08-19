@@ -32,7 +32,7 @@ The unit test pins the protocol fingerprint. The two formatting commands check t
 
 ## Create a plugin
 
-For the full workflow, you also need Elixir 1.17 or newer, a compatible `oll` CLI, and a running daemon. The SDK itself supports Elixir 1.15, but the current generated plugin template targets 1.17.
+For the full workflow, you also need a compatible `oll` CLI and a running daemon. The SDK supports Elixir 1.15 and newer. `oll plugin new` currently puts `~> 1.17` in a generated project's `mix.exs`, but that is a template default, not an SDK requirement; plugin authors can change it to another SDK-supported version.
 
 The daemon needs system Git and must be able to reach the plugin's remote and fetch its Mix dependencies. Source installation uses the POSIX `install` command too; `oll plugin new` records both `mix` and `install` as build requirements in the generated manifest.
 
