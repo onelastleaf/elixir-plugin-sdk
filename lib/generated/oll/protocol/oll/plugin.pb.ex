@@ -36,8 +36,6 @@ defmodule Oll.Protocol.HostHello do
     syntax: :proto3
 
   field :node, 1, type: Oll.Protocol.NodeIdentity
-  field :session_id, 2, type: :string, json_name: "sessionId"
-  field :plugin_instance_id, 3, type: :string, json_name: "pluginInstanceId"
   field :protocol_schema_sha256, 4, type: :bytes, json_name: "protocolSchemaSha256"
   field :maximum_call_depth, 5, type: :uint32, json_name: "maximumCallDepth"
   field :maximum_causal_depth, 6, type: :uint32, json_name: "maximumCausalDepth"

@@ -5,7 +5,7 @@ defmodule Onelastleaf.PluginSDK.Plugin do
 
   defstruct [:id, :version, actions: %{}]
 
-  @fingerprint Base.decode16!("21C145638FBE6A1F2D9A2CB2114403D4BEE4DA3C0ADBAC09E805A98A77D0D4DA")
+  @fingerprint Base.decode16!("9B236B37455965858413F5717A88E28568A459E81E87A28FF77BE8845BCFF75A")
   @maximum_envelope_bytes 64 * 1024 * 1024
   @plugin_id ~r/^(?=.{3,191}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/
   @uuid_v4 ~r/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
@@ -160,13 +160,16 @@ defmodule Onelastleaf.PluginSDK.Plugin do
   end
 
   defp handle_envelope(%{phase: :host_hello} = state, %{payload: {:host_hello, hello}} = envelope) do
+    if envelope.session_id == "" or envelope.plugin_instance_id == "",
+      do: protocol!("HostHello envelope omitted its session or instance identity")
+
     validate_host_hello!(state.plugin.id, hello)
 
     if envelope.trace.call_depth > hello.maximum_call_depth or
          envelope.trace.causal_depth > hello.maximum_causal_depth,
        do: protocol!("HostHello exceeds a negotiated trace depth limit")
 
-    :ok = Sender.configure(state.sender, hello.session_id, hello.plugin_instance_id)
+    :ok = Sender.configure(state.sender, envelope.session_id, envelope.plugin_instance_id)
 
     actions =
       state.plugin.actions
@@ -189,8 +192,8 @@ defmodule Onelastleaf.PluginSDK.Plugin do
      %{
        state
        | phase: {:host_ready, envelope.trace.correlation_id},
-         session_id: hello.session_id,
-         instance_id: hello.plugin_instance_id,
+         session_id: envelope.session_id,
+         instance_id: envelope.plugin_instance_id,
          maximum_artifact_chunk_bytes: hello.maximum_artifact_chunk_bytes,
          maximum_call_depth: hello.maximum_call_depth,
          maximum_causal_depth: hello.maximum_causal_depth
@@ -401,8 +404,8 @@ defmodule Onelastleaf.PluginSDK.Plugin do
 
   defp validate_host_hello!(plugin_id, hello) do
     valid =
-      hello.node != nil and hello.session_id != "" and hello.plugin_instance_id != "" and
-        hello.protocol_schema_sha256 == @fingerprint and hello.plugin_id != nil and
+      hello.node != nil and hello.protocol_schema_sha256 == @fingerprint and
+        hello.plugin_id != nil and
         hello.plugin_id.value == plugin_id and hello.plugin_name != nil and
         hello.plugin_name.value != "" and
         hello.maximum_call_depth > 0 and hello.maximum_causal_depth > 0 and

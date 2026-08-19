@@ -115,24 +115,22 @@ format_version = 1
 [plugin]
 id = "example.echo"
 name = "my-echo-plugin"
-protocol_fingerprint = "21c145638fbe6a1f2d9a2cb2114403d4bee4da3c0adbac09e805a98a77d0d4da"
+protocol_fingerprint = "9b236b37455965858413f5717a88e28568a459e81e87a28ff77be8845bcff75a"
 
-[[source.dependencies]]
-executable = "mix"
-hint = "Install Elixir with Mix and ensure mix is in PATH."
+[source]
+checkout = "source"
+steps = [
+  ["mix", "deps.get"],
+  ["mix", "escript.build"],
+  [
+    "install", "-m", "755", "{source}/my-echo-plugin",
+    "{install}/my-echo-plugin",
+  ],
+]
 
-[[source.dependencies]]
-executable = "install"
-hint = "Install a POSIX install utility and ensure it is in PATH."
-
-[[source.steps]]
-argv = ["mix", "deps.get"]
-
-[[source.steps]]
-argv = ["mix", "escript.build"]
-
-[[source.steps]]
-argv = ["install", "-m", "755", "{source}/my-echo-plugin", "{install}/my-echo-plugin"]
+[source.dependencies]
+"install" = "Install a POSIX install utility and ensure it is in PATH."
+"mix" = "Install Elixir with Mix and ensure mix is in PATH."
 
 [runtime]
 argv = ["{install}/my-echo-plugin"]
