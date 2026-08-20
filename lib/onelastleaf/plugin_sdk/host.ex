@@ -1,8 +1,32 @@
 defmodule Onelastleaf.PluginSDK.Host do
-  @moduledoc "Host calls available to action code."
-  defstruct [:owner, :sender, :maximum_artifact_chunk_bytes, :maximum_call_depth]
+  @moduledoc false
+
+  alias Onelastleaf.PluginSDK.{Cancellation, CancelledError, Protocol, Sender}
+
+  @enforce_keys [
+    :sender,
+    :maximum_artifact_chunk_bytes,
+    :maximum_call_depth,
+    :cancellation
+  ]
+  defstruct [
+    :sender,
+    :maximum_artifact_chunk_bytes,
+    :maximum_call_depth,
+    :cancellation,
+    :deadline
+  ]
+
+  @type t :: %__MODULE__{
+          sender: Sender.t(),
+          maximum_artifact_chunk_bytes: pos_integer(),
+          maximum_call_depth: pos_integer(),
+          cancellation: Cancellation.t(),
+          deadline: Google.Protobuf.Timestamp.t() | nil
+        }
 
   def call(%__MODULE__{} = host, call, %Oll.Protocol.TraceContext{} = trace) do
+    Cancellation.check!(host.cancellation)
     request = %Oll.Protocol.HostCallRequest{call: call}
 
     case request(host, {:host_call, request}, trace) do
@@ -21,9 +45,10 @@ defmodule Onelastleaf.PluginSDK.Host do
   end
 
   def get_config(host, path, trace) do
-    with {:ok, %{result: {:get_config, response}}} <-
-           call(host, {:get_config, %Oll.Protocol.GetConfigRequest{path: path}}, trace) do
-      {:ok, response}
+    case call(host, {:get_config, %Oll.Protocol.GetConfigRequest{path: path}}, trace) do
+      {:ok, %{result: {:get_config, response}}} -> {:ok, response}
+      {:ok, _other} -> {:error, :unexpected_host_response}
+      error -> error
     end
   end
 
@@ -33,13 +58,26 @@ defmodule Onelastleaf.PluginSDK.Host do
       arguments: arguments
     }
 
-    with {:ok, %{result: {:invoke_config_function, response}}} <-
-           call(host, {:invoke_config_function, request}, trace) do
-      {:ok, response}
+    case call(host, {:invoke_config_function, request}, trace) do
+      {:ok, %{result: {:invoke_config_function, response}}} -> {:ok, response}
+      {:ok, _other} -> {:error, :unexpected_host_response}
+      error -> error
     end
   end
 
   def log(host, level, target, message, fields, trace) do
+    Cancellation.check!(host.cancellation)
+
+    unless Protocol.valid_log_level?(level) and is_binary(target) and target != "" and
+             String.valid?(target) and is_binary(message) and String.valid?(message) do
+      raise ArgumentError, "log level, target, or message is invalid"
+    end
+
+    case Protocol.validate_log_fields(fields) do
+      :ok -> :ok
+      {:error, reason} -> raise ArgumentError, "log fields are invalid: #{reason}"
+    end
+
     now = System.system_time(:nanosecond)
 
     record = %Oll.Protocol.LogRecord{
@@ -53,95 +91,65 @@ defmodule Onelastleaf.PluginSDK.Host do
       fields: fields
     }
 
-    case Onelastleaf.PluginSDK.Sender.send(host.sender, {:log, record}, trace) do
-      {:ok, _} -> :ok
+    case Sender.send(host.sender, {:log, record}, trace, scope: host.cancellation) do
+      {:ok, _message_id} -> :ok
       error -> error
     end
   end
 
-  def store_artifact(host, job_id, artifact, chunks, trace) do
-    chunks = Enum.to_list(chunks)
-    validate_artifact!(host, artifact, chunks)
+  @doc false
+  def request(%__MODULE__{} = host, payload, trace) do
+    Cancellation.check!(host.cancellation)
 
-    start = %Oll.Protocol.ArtifactTransferStart{
-      job_id: %Oll.Protocol.PluginJobId{value: job_id},
-      artifact: artifact,
-      chunk_count: length(chunks)
-    }
-
-    case request(host, {:artifact_start, start}, trace) do
-      {:artifact_accepted, %{artifact_id: artifact_id}}
-      when artifact_id == artifact.artifact_id ->
-        :ok
-
-      _ ->
-        raise "host did not accept the artifact transfer"
-    end
-
-    chunks
-    |> Enum.with_index()
-    |> Enum.each(fn {data, chunk_index} ->
-      chunk = %Oll.Protocol.ArtifactTransferChunk{
-        artifact_id: artifact.artifact_id,
-        chunk_index: chunk_index,
-        data: data
-      }
-
-      {:ok, _} = Onelastleaf.PluginSDK.Sender.send(host.sender, {:artifact_chunk, chunk}, trace)
-    end)
-
-    complete = %Oll.Protocol.ArtifactTransferComplete{artifact_id: artifact.artifact_id}
-
-    case request(host, {:artifact_complete, complete}, trace) do
-      {:artifact_stored, %{artifact_id: artifact_id} = stored}
-      when artifact_id == artifact.artifact_id ->
-        {:ok, stored}
-
-      _ ->
-        raise "host did not acknowledge the stored artifact"
+    case Sender.send_request(host.sender, payload, trace, host.cancellation) do
+      {:ok, message_id} -> wait_for_response(host, message_id)
+      {:error, :job_finished} -> raise CancelledError
+      {:error, reason} -> raise "could not send host request: #{inspect(reason)}"
     end
   end
 
-  defp request(host, payload, trace) do
-    case Onelastleaf.PluginSDK.Sender.send_request(
-           host.sender,
-           payload,
-           trace,
-           host.owner
-         ) do
-      {:ok, message_id} ->
-        receive do
-          {:oll_host_response, ^message_id, response} -> response
+  defp wait_for_response(host, message_id) do
+    case host.deadline do
+      nil -> wait_without_deadline(host, message_id)
+      %Google.Protobuf.Timestamp{} -> wait_with_deadline(host, message_id)
+    end
+  end
+
+  defp wait_without_deadline(host, message_id) do
+    cancellation_reference = host.cancellation.reference
+
+    receive do
+      {:oll_host_response, ^message_id, response} ->
+        response
+
+      {:oll_cancel, ^cancellation_reference} ->
+        cancel_pending_request(host, message_id)
+    end
+  end
+
+  defp wait_with_deadline(host, message_id) do
+    cancellation_reference = host.cancellation.reference
+    remaining = Protocol.milliseconds_until!(host.deadline)
+
+    receive do
+      {:oll_host_response, ^message_id, response} ->
+        response
+
+      {:oll_cancel, ^cancellation_reference} ->
+        cancel_pending_request(host, message_id)
+    after
+      Protocol.timer_delay(remaining) ->
+        if Protocol.milliseconds_until!(host.deadline) == 0 do
+          cancel_pending_request(host, message_id)
+        else
+          wait_with_deadline(host, message_id)
         end
-
-      {:error, reason} ->
-        raise "could not send host request: #{inspect(reason)}"
     end
   end
 
-  defp validate_artifact!(host, artifact, chunks) do
-    if is_nil(artifact) or is_nil(artifact.artifact_id) or
-         not Regex.match?(
-           ~r/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
-           artifact.artifact_id.value
-         ) or
-         artifact.file_name == "" or artifact.media_type == "" or byte_size(artifact.sha256) != 32 do
-      raise ArgumentError, "artifact descriptor is invalid"
-    end
-
-    if chunks == [] or Enum.any?(chunks, &(not is_binary(&1) or &1 == "")) do
-      raise ArgumentError, "artifact chunks must be nonempty binaries"
-    end
-
-    if Enum.any?(chunks, &(byte_size(&1) > host.maximum_artifact_chunk_bytes)) do
-      raise ArgumentError, "artifact chunk exceeds the negotiated limit"
-    end
-
-    size = Enum.reduce(chunks, 0, &(byte_size(&1) + &2))
-    hash = Enum.reduce(chunks, :crypto.hash_init(:sha256), &:crypto.hash_update(&2, &1))
-
-    if artifact.size_bytes != size or artifact.sha256 != :crypto.hash_final(hash) do
-      raise ArgumentError, "artifact size or SHA-256 does not match its bytes"
-    end
+  defp cancel_pending_request(host, message_id) do
+    Cancellation.cancel(host.cancellation)
+    :ok = Sender.cancel_request(host.sender, message_id)
+    raise CancelledError
   end
 end

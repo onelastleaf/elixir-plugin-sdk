@@ -2,6 +2,11 @@ defmodule Onelastleaf.PluginSDK.ActionResult do
   @moduledoc "A successful terminal action result."
   defstruct value: nil, artifacts: []
 
+  @type t :: %__MODULE__{
+          value: Oll.Protocol.ConfigValue.t() | nil,
+          artifacts: [Oll.Protocol.ArtifactDescriptor.t()]
+        }
+
   def string(value) when is_binary(value) do
     %__MODULE__{value: %Oll.Protocol.ConfigValue{kind: {:string_value, value}}}
   end
@@ -13,48 +18,57 @@ defmodule Onelastleaf.PluginSDK.ActionResult do
   def integer(value) when is_integer(value) do
     %__MODULE__{value: %Oll.Protocol.ConfigValue{kind: {:integer_value, value}}}
   end
-end
 
-defmodule Onelastleaf.PluginSDK.Cancellation do
-  @moduledoc "Cooperative cancellation state for one job."
-
-  def cancelled?(reference) do
-    case Process.get({__MODULE__, reference}) do
-      true -> true
-      _ -> receive_cancel(reference)
-    end
+  def with_artifacts(%__MODULE__{} = result, artifacts) when is_list(artifacts) do
+    %{result | artifacts: artifacts}
   end
-
-  def check!(reference) do
-    if cancelled?(reference), do: raise(Onelastleaf.PluginSDK.CancelledError)
-    :ok
-  end
-
-  defp receive_cancel(reference) do
-    receive do
-      {:oll_cancel, ^reference} ->
-        Process.put({__MODULE__, reference}, true)
-        true
-    after
-      0 -> false
-    end
-  end
-end
-
-defmodule Onelastleaf.PluginSDK.CancelledError do
-  defexception message: "job was cancelled"
 end
 
 defmodule Onelastleaf.PluginSDK.ActionContext do
   @moduledoc "Per-job host capabilities and cancellation state."
-  defstruct [:job_id, :deadline, :trace, :cancellation, :host, :parent_call_id]
+  @enforce_keys [:job_id, :trace, :cancellation, :host, :parent_call_id]
+  defstruct [
+    :job_id,
+    :deadline,
+    :trace,
+    :cancellation,
+    :host,
+    :parent_call_id,
+    :artifact_registry
+  ]
 
-  def cancelled?(%__MODULE__{cancellation: reference}) do
-    Onelastleaf.PluginSDK.Cancellation.cancelled?(reference)
+  @type t :: %__MODULE__{
+          job_id: String.t(),
+          deadline: Google.Protobuf.Timestamp.t() | nil,
+          trace: Oll.Protocol.TraceContext.t(),
+          cancellation: Onelastleaf.PluginSDK.Cancellation.t(),
+          host: Onelastleaf.PluginSDK.Host.t(),
+          parent_call_id: non_neg_integer(),
+          artifact_registry: :ets.tid() | nil
+        }
+
+  @doc false
+  def initialize_job_state(%__MODULE__{} = context) do
+    # The action process owns this unnamed table, so the VM deletes it even if
+    # forced cancellation kills the job. Public access lets child Tasks spawned
+    # by the trusted action record successful transfers in the same registry.
+    registry =
+      :ets.new(__MODULE__, [
+        :set,
+        :public,
+        read_concurrency: true,
+        write_concurrency: true
+      ])
+
+    %{context | artifact_registry: registry}
   end
 
-  def check_cancellation!(%__MODULE__{cancellation: reference}) do
-    Onelastleaf.PluginSDK.Cancellation.check!(reference)
+  def cancelled?(%__MODULE__{cancellation: cancellation}) do
+    Onelastleaf.PluginSDK.Cancellation.cancelled?(cancellation)
+  end
+
+  def check_cancellation!(%__MODULE__{cancellation: cancellation}) do
+    Onelastleaf.PluginSDK.Cancellation.check!(cancellation)
   end
 
   def get_config(%__MODULE__{} = context, path \\ nil) do
@@ -79,13 +93,49 @@ defmodule Onelastleaf.PluginSDK.ActionContext do
   end
 
   def store_artifact(%__MODULE__{} = context, artifact, chunks) do
-    Onelastleaf.PluginSDK.Host.store_artifact(
-      context.host,
-      context.job_id,
-      artifact,
-      chunks,
-      context.trace
-    )
+    case Onelastleaf.PluginSDK.ArtifactTransfer.store(
+           context.host,
+           context.job_id,
+           artifact,
+           chunks,
+           context.trace
+         ) do
+      {:ok, _stored} = result ->
+        record_stored_artifact(context, artifact)
+        result
+
+      error ->
+        error
+    end
+  end
+
+  @doc false
+  def validate_result!(%__MODULE__{} = context, %Onelastleaf.PluginSDK.ActionResult{} = result) do
+    validate_result_value!(result.value)
+
+    ids =
+      Enum.map(result.artifacts, fn
+        %Oll.Protocol.ArtifactDescriptor{
+          artifact_id: %Oll.Protocol.PluginArtifactId{value: artifact_id}
+        } = artifact ->
+          unless :ets.lookup(context.artifact_registry, artifact_id) == [
+                   {artifact_id, artifact}
+                 ] do
+            raise ArgumentError,
+                  "action result contains an artifact that oll did not acknowledge as stored"
+          end
+
+          artifact_id
+
+        _other ->
+          raise ArgumentError, "action result contains an invalid artifact descriptor"
+      end)
+
+    if length(ids) != MapSet.size(MapSet.new(ids)) do
+      raise ArgumentError, "action result contains duplicate artifacts"
+    end
+
+    :ok
   end
 
   defp nested_trace!(context) do
@@ -96,5 +146,28 @@ defmodule Onelastleaf.PluginSDK.ActionContext do
     end
 
     %{context.trace | parent_call_id: context.parent_call_id, call_depth: depth}
+  end
+
+  defp record_stored_artifact(
+         context,
+         %Oll.Protocol.ArtifactDescriptor{
+           artifact_id: %Oll.Protocol.PluginArtifactId{value: artifact_id}
+         } = artifact
+       ) do
+    true = :ets.insert(context.artifact_registry, {artifact_id, artifact})
+    :ok
+  end
+
+  defp validate_result_value!(nil), do: :ok
+
+  defp validate_result_value!(%Oll.Protocol.ConfigValue{} = value) do
+    case Onelastleaf.PluginSDK.Protocol.validate_serializable_config_value(value) do
+      :ok -> :ok
+      {:error, reason} -> raise ArgumentError, "action result value is invalid: #{reason}"
+    end
+  end
+
+  defp validate_result_value!(_value) do
+    raise ArgumentError, "action result value must be a ConfigValue or nil"
   end
 end

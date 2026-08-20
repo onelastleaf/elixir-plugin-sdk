@@ -1,9 +1,26 @@
 defmodule Onelastleaf.PluginSDKTest do
   use ExUnit.Case, async: true
 
-  alias Onelastleaf.PluginSDK
+  alias Onelastleaf.PluginSDK.{ActionResult, Plugin}
 
-  test "publishes the maximum envelope size" do
-    assert PluginSDK.maximum_envelope_bytes() == 64 * 1024 * 1024
+  test "declares Elixir 1.16 as the minimum supported release" do
+    assert Mix.Project.config()[:elixir] == "~> 1.16"
+  end
+
+  test "rejects plugin metadata that cannot cross protobuf string fields" do
+    assert_raise ArgumentError, ~r/version must be nonempty UTF-8/, fn ->
+      Plugin.new!("example.invalid", <<255>>)
+    end
+
+    plugin = Plugin.new!("example.valid", "0.1.0")
+    handler = fn _context, _arguments -> ActionResult.string("ok") end
+
+    assert_raise ArgumentError, ~r/action names must be/, fn ->
+      Plugin.action(plugin, <<255>>, "description", handler)
+    end
+
+    assert_raise ArgumentError, ~r/descriptions must be valid UTF-8/, fn ->
+      Plugin.action(plugin, "action", <<255>>, handler)
+    end
   end
 end

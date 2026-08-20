@@ -7,7 +7,8 @@ defmodule OnelastleafPluginSDK.MixProject do
     [
       app: :onelastleaf_plugin_sdk,
       version: @version,
-      elixir: "~> 1.15",
+      elixir: "~> 1.16",
+      elixirc_paths: elixirc_paths(Mix.env()),
       start_permanent: Mix.env() == :prod,
       deps: deps(),
       description: "Official onelastleaf process-plugin SDK for Elixir",
@@ -27,6 +28,9 @@ defmodule OnelastleafPluginSDK.MixProject do
       {:protobuf, "~> 0.15"}
     ]
   end
+
+  defp elixirc_paths(:test), do: ["lib", "test/support"]
+  defp elixirc_paths(_environment), do: ["lib"]
 
   defp package do
     [

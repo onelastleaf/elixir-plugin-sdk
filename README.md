@@ -6,7 +6,7 @@ If you are here to try the SDK itself, start with the next section. If you want 
 
 ## Build and test this SDK
 
-You need Elixir 1.15 or newer, a compatible Erlang/OTP installation, and Mix. Mix may offer to install Hex and Rebar the first time it fetches or builds dependencies.
+You need Elixir 1.16 or newer, a compatible Erlang/OTP installation, and Mix. Mix may offer to install Hex and Rebar the first time it fetches or builds dependencies.
 
 The generated protobuf modules are already checked in, so the protobuf code-generation toolchain is not needed for a normal build. A change under `proto/` is different: it must be regenerated as part of a coordinated protocol release.
 
@@ -32,9 +32,24 @@ intentionally outside `.formatter.exs`.
 
 [`examples/conformance.exs`](examples/conformance.exs) is used by the shared oll protocol harness for the end-to-end checks. It is not a standalone example: it expects an oll-owned endpoint and liveness pipe.
 
+### Message-size behavior
+
+Can `grpc` 1.0.4 enforce a finite receive limit? **No.** Its Elixir client does
+not expose that setting, and it buffers a complete frame before the SDK sees the
+decoded message. Checking the size afterwards would be too late to protect
+memory, so this SDK does not label such a check as a transport limit.
+
+That matches the current oll contract: `PluginEnvelope` has no finite protocol
+cap. The SDK adds no smaller application cap, and the shared conformance test
+sends a legal envelope larger than the common 4 MiB gRPC default. The effective
+ceiling is therefore whatever the library, platform, and available memory can
+handle. Artifact chunks are different and remain bounded by the size from
+`HostHello`. If oll ever requires a finite receive cap, this SDK will need
+upstream support in `elixir-grpc/grpc` or a maintained transport patch.
+
 ## Create a plugin
 
-For the full workflow, you also need a compatible `oll` CLI and a running daemon. The SDK supports Elixir 1.15 and newer. `oll plugin new` currently puts `~> 1.17` in a generated project's `mix.exs`, but that is a template default, not an SDK requirement; plugin authors can change it to another SDK-supported version.
+For the full workflow, you also need a compatible `oll` CLI and a running daemon. The SDK supports Elixir 1.16 and newer. `oll plugin new` currently puts `~> 1.17` in a generated project's `mix.exs`, but that is a template default, not an SDK requirement; plugin authors can change it to another SDK-supported version.
 
 The daemon needs system Git and must be able to reach the plugin's remote and fetch its Mix dependencies. Source installation uses the POSIX `install` command too; `oll plugin new` records both `mix` and `install` as build requirements in the generated manifest.
 
