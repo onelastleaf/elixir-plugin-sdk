@@ -5,7 +5,6 @@ defmodule Onelastleaf.PluginSDK.Plugin do
 
   defstruct [:id, :version, actions: %{}]
 
-  @fingerprint Base.decode16!("9B236B37455965858413F5717A88E28568A459E81E87A28FF77BE8845BCFF75A")
   @maximum_envelope_bytes 64 * 1024 * 1024
   @plugin_id ~r/^(?=.{3,191}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/
   @uuid_v4 ~r/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
@@ -181,7 +180,6 @@ defmodule Onelastleaf.PluginSDK.Plugin do
     reply = %Oll.Protocol.PluginHello{
       plugin_id: %Oll.Protocol.PluginId{value: state.plugin.id},
       plugin_name: hello.plugin_name,
-      protocol_schema_sha256: @fingerprint,
       actions: actions,
       plugin_version: state.plugin.version
     }
@@ -404,8 +402,7 @@ defmodule Onelastleaf.PluginSDK.Plugin do
 
   defp validate_host_hello!(plugin_id, hello) do
     valid =
-      hello.node != nil and hello.protocol_schema_sha256 == @fingerprint and
-        hello.plugin_id != nil and
+      hello.node != nil and hello.plugin_id != nil and
         hello.plugin_id.value == plugin_id and hello.plugin_name != nil and
         hello.plugin_name.value != "" and
         hello.maximum_call_depth > 0 and hello.maximum_causal_depth > 0 and

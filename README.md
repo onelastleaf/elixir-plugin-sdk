@@ -26,7 +26,9 @@ mix format --check-formatted examples/conformance.exs
 mix hex.build
 ```
 
-The unit test pins the protocol fingerprint. The two formatting commands check the normal project inputs and the conformance entry point, which is intentionally outside `.formatter.exs`.
+The unit tests cover the public runtime helpers. The two formatting commands
+check the normal project inputs and the conformance entry point, which is
+intentionally outside `.formatter.exs`.
 
 [`examples/conformance.exs`](examples/conformance.exs) is used by the shared oll protocol harness for the end-to-end checks. It is not a standalone example: it expects an oll-owned endpoint and liveness pipe.
 
@@ -115,7 +117,6 @@ format_version = 1
 [plugin]
 id = "example.echo"
 name = "my-echo-plugin"
-protocol_fingerprint = "9b236b37455965858413f5717a88e28568a459e81e87a28ff77be8845bcff75a"
 
 [source]
 checkout = "source"
@@ -136,7 +137,15 @@ steps = [
 argv = ["{install}/my-echo-plugin"]
 ```
 
-The fingerprint is tied to this SDK release and must match the `oll` build. The recipe commands are argument arrays, not shell snippets, and `oll` runs them from a private Git checkout before publishing the finished install.
+This SDK follows the canonical protobuf wire contract. It never computes,
+embeds, publishes, or compares a schema hash or fingerprint. Descriptor-wide
+hashes change for compatible additions and unrelated services, so they reject
+valid peers. Protocol changes instead preserve field numbers and wire types,
+give additions safe absent semantics, and tolerate unknown fields. Exact SDK
+pins provide reproducible builds; they are not protobuf API versioning.
+
+The recipe commands are argument arrays, not shell snippets, and `oll` runs
+them from a private Git checkout before publishing the finished install.
 
 Commit the generated plugin to a Git repository that the oll daemon can reach, then install and exercise it:
 

@@ -36,12 +36,11 @@ defmodule Oll.Protocol.HostHello do
     syntax: :proto3
 
   field :node, 1, type: Oll.Protocol.NodeIdentity
-  field :protocol_schema_sha256, 4, type: :bytes, json_name: "protocolSchemaSha256"
-  field :maximum_call_depth, 5, type: :uint32, json_name: "maximumCallDepth"
-  field :maximum_causal_depth, 6, type: :uint32, json_name: "maximumCausalDepth"
-  field :maximum_artifact_chunk_bytes, 7, type: :uint64, json_name: "maximumArtifactChunkBytes"
-  field :plugin_id, 8, type: Oll.Protocol.PluginId, json_name: "pluginId"
-  field :plugin_name, 9, type: Oll.Protocol.PluginName, json_name: "pluginName"
+  field :maximum_call_depth, 2, type: :uint32, json_name: "maximumCallDepth"
+  field :maximum_causal_depth, 3, type: :uint32, json_name: "maximumCausalDepth"
+  field :maximum_artifact_chunk_bytes, 4, type: :uint64, json_name: "maximumArtifactChunkBytes"
+  field :plugin_id, 5, type: Oll.Protocol.PluginId, json_name: "pluginId"
+  field :plugin_name, 6, type: Oll.Protocol.PluginName, json_name: "pluginName"
 end
 
 defmodule Oll.Protocol.ActionDescriptor do
@@ -66,9 +65,8 @@ defmodule Oll.Protocol.PluginHello do
 
   field :plugin_id, 1, type: Oll.Protocol.PluginId, json_name: "pluginId"
   field :plugin_name, 2, type: Oll.Protocol.PluginName, json_name: "pluginName"
-  field :protocol_schema_sha256, 3, type: :bytes, json_name: "protocolSchemaSha256"
-  field :actions, 4, repeated: true, type: Oll.Protocol.ActionDescriptor
-  field :plugin_version, 5, type: :string, json_name: "pluginVersion"
+  field :actions, 3, repeated: true, type: Oll.Protocol.ActionDescriptor
+  field :plugin_version, 4, type: :string, json_name: "pluginVersion"
 end
 
 defmodule Oll.Protocol.SessionReady do

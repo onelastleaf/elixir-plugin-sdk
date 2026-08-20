@@ -3,8 +3,7 @@ defmodule Onelastleaf.PluginSDKTest do
 
   alias Onelastleaf.PluginSDK
 
-  test "pins the exact protocol descriptor" do
-    assert PluginSDK.protocol_schema_sha256() ==
-             "9b236b37455965858413f5717a88e28568a459e81e87a28ff77be8845bcff75a"
+  test "publishes the maximum envelope size" do
+    assert PluginSDK.maximum_envelope_bytes() == 64 * 1024 * 1024
   end
 end
