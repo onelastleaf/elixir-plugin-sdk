@@ -1,0 +1,88 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  validate:
+    name: Elixir ${{ matrix.elixir }} / OTP ${{ matrix.otp }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - elixir: '1.16.3'
+            otp: '26.2.5'
+            quality: false
+          - elixir: '1.19.5'
+            otp: '28.2'
+            quality: true
+
+    steps:
+      - name: Check out the SDK
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Erlang and Elixir
+        uses: erlef/setup-beam@v1
+        with:
+          elixir-version: ${{ matrix.elixir }}
+          otp-version: ${{ matrix.otp }}
+          version-type: strict
+
+      - name: Cache Mix dependencies
+        uses: actions/cache@v5
+        with:
+          path: |
+            deps
+            _build
+          key: mix-${{ runner.os }}-${{ matrix.otp }}-${{ matrix.elixir }}-${{ hashFiles('mix.lock') }}
+
+      - name: Restore locked dependencies
+        run: mix deps.get --check-locked
+
+      - name: Check dependency hygiene
+        if: matrix.quality
+        run: mix deps.unlock --check-unused
+
+      - name: Check formatting
+        if: matrix.quality
+        run: mix format --check-formatted
+
+      - name: Compile without warnings
+        run: mix compile --warnings-as-errors
+
+      - name: Run unit tests
+        run: mix test --warnings-as-errors
+
+      - name: Reject module dependency cycles
+        if: matrix.quality
+        run: mix xref graph --format cycles --fail-above 0
+
+      - name: Build the Hex archive
+        if: matrix.quality
+        run: mix hex.build --output "$RUNNER_TEMP/onelastleaf_plugin_sdk.tar"
+
+  required:
+    name: CI
+    if: always()
+    needs: validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 1
+    steps:
+      - name: Verify validation result
+        env:
+          RESULT: ${{ needs.validate.result }}
+        run: test "$RESULT" = success
