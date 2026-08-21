@@ -7,6 +7,13 @@ defmodule Onelastleaf.PluginSDKTest do
     assert Mix.Project.config()[:elixir] == "~> 1.16"
   end
 
+  test "keeps internal fixtures out of unit test discovery" do
+    [ignore_fixture] = Mix.Project.config()[:test_ignore_filters]
+
+    assert ignore_fixture.("test/fixtures/conformance.exs")
+    refute ignore_fixture.("test/session_test.exs")
+  end
+
   test "rejects plugin metadata that cannot cross protobuf string fields" do
     assert_raise ArgumentError, ~r/version must be nonempty UTF-8/, fn ->
       Plugin.new!("example.invalid", <<255>>)

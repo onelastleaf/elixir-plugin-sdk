@@ -17,7 +17,6 @@ mix deps.get
 mix compile
 mix test
 mix format --check-formatted
-mix format --check-formatted examples/conformance.exs
 ```
 
 `mix compile` builds the library in `_build/`; there is no standalone SDK executable. To make the same Hex archive that would be published, run:
@@ -26,11 +25,8 @@ mix format --check-formatted examples/conformance.exs
 mix hex.build
 ```
 
-The unit tests cover the public runtime helpers. The two formatting commands
-check the normal project inputs and the conformance entry point, which is
-intentionally outside `.formatter.exs`.
-
-[`examples/conformance.exs`](examples/conformance.exs) is used by the shared oll protocol harness for the end-to-end checks. It is not a standalone example: it expects an oll-owned endpoint and liveness pipe.
+The unit tests cover the public runtime helpers. The formatting command checks
+the library, unit tests, and internal test fixtures.
 
 ### Message-size behavior
 
@@ -40,12 +36,11 @@ decoded message. Checking the size afterwards would be too late to protect
 memory, so this SDK does not label such a check as a transport limit.
 
 That matches the current oll contract: `PluginEnvelope` has no finite protocol
-cap. The SDK adds no smaller application cap, and the shared conformance test
-sends a legal envelope larger than the common 4 MiB gRPC default. The effective
-ceiling is therefore whatever the library, platform, and available memory can
-handle. Artifact chunks are different and remain bounded by the size from
-`HostHello`. If oll ever requires a finite receive cap, this SDK will need
-upstream support in `elixir-grpc/grpc` or a maintained transport patch.
+cap, and the SDK adds no smaller application cap. The effective ceiling is
+therefore whatever the library, platform, and available memory can handle.
+Artifact chunks are different and remain bounded by the size from `HostHello`.
+If oll ever requires a finite receive cap, this SDK will need upstream support
+in `elixir-grpc/grpc` or a maintained transport patch.
 
 ## Create a plugin
 
@@ -112,7 +107,7 @@ end
 
 `Plugin.run!/1` blocks for the lifetime of the plugin process. Action handlers receive an `ActionContext` and the ordered string arguments passed to `oll plugin call`. Return an `ActionResult`; helpers are available for string, boolean, and integer results.
 
-For longer-running work, call `ActionContext.cancelled?/1` or `ActionContext.check_cancellation!/1` regularly. The context is also how an action reads configuration, invokes configuration functions, calls other host capabilities, writes structured logs, and stores artifacts. [`examples/conformance.exs`](examples/conformance.exs) shows each of those APIs in use.
+For longer-running work, call `ActionContext.cancelled?/1` or `ActionContext.check_cancellation!/1` regularly. The context is also how an action reads configuration, invokes configuration functions, calls other host capabilities, writes structured logs, and stores artifacts.
 
 ## Connect it to oll
 
