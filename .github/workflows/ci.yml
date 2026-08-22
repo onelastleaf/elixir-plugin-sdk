@@ -71,6 +71,10 @@ jobs:
         if: matrix.quality
         run: mix xref graph --format cycles --fail-above 0
 
+      - name: Generate HexDocs without warnings
+        if: matrix.quality
+        run: mix docs --warnings-as-errors
+
       - name: Build the Hex archive
         if: matrix.quality
         run: mix hex.build --output "$RUNNER_TEMP/onelastleaf_plugin_sdk.tar"

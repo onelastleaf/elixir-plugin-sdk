@@ -7,6 +7,22 @@ defmodule Onelastleaf.PluginSDKTest do
     assert Mix.Project.config()[:elixir] == "~> 1.16"
   end
 
+  test "uses the final Hex package identity and GPL-or-later metadata" do
+    config = Mix.Project.config()
+
+    assert config[:version] == "0.1.0"
+    assert config[:name] == "onelastleaf_plugin_sdk"
+    assert config[:package][:name] == "onelastleaf_plugin_sdk"
+    assert config[:package][:licenses] == ["GPL-3.0-or-later"]
+    assert "CHANGELOG.md" in config[:package][:files]
+    assert config[:docs][:source_ref] == "v0.1.0"
+    assert "CHANGELOG.md" in config[:docs][:extras]
+
+    license = File.read!("LICENSE")
+    assert license =~ "onelastleaf_plugin_sdk - official onelastleaf plugin SDK for Elixir"
+    refute license =~ "nvim-config"
+  end
+
   test "keeps internal fixtures out of unit test discovery" do
     [ignore_fixture] = Mix.Project.config()[:test_ignore_filters]
 

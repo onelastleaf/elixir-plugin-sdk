@@ -12,9 +12,11 @@ defmodule OnelastleafPluginSDK.MixProject do
       test_ignore_filters: [&String.starts_with?(&1, "test/fixtures/")],
       start_permanent: Mix.env() == :prod,
       deps: deps(),
-      description: "Official onelastleaf process-plugin SDK for Elixir",
+      description: "Official onelastleaf process-plugin SDK for Elixir.",
+      name: "onelastleaf_plugin_sdk",
       package: package(),
-      source_url: "https://github.com/onelastleaf/elixir-plugin-sdk"
+      source_url: "https://github.com/onelastleaf/elixir-plugin-sdk",
+      docs: docs()
     ]
   end
 
@@ -26,7 +28,8 @@ defmodule OnelastleafPluginSDK.MixProject do
     [
       {:grpc, "~> 1.0.4"},
       {:mint, "~> 1.9"},
-      {:protobuf, "~> 0.15"}
+      {:protobuf, "~> 0.15"},
+      {:ex_doc, "~> 0.40.3", only: :dev, runtime: false}
     ]
   end
 
@@ -35,9 +38,26 @@ defmodule OnelastleafPluginSDK.MixProject do
 
   defp package do
     [
-      licenses: ["GPL-3.0-only"],
+      name: "onelastleaf_plugin_sdk",
+      licenses: ["GPL-3.0-or-later"],
       links: %{"GitHub" => "https://github.com/onelastleaf/elixir-plugin-sdk"},
-      files: ~w(lib proto mix.exs README.md LICENSE .formatter.exs)
+      files: ~w(lib proto mix.exs README.md CHANGELOG.md LICENSE .formatter.exs)
+    ]
+  end
+
+  defp docs do
+    [
+      main: "readme",
+      extras: ["README.md", "CHANGELOG.md", "LICENSE"],
+      source_ref: "v#{@version}",
+      skip_undefined_reference_warnings_on: [
+        "Onelastleaf.PluginSDK.ActionResult.with_artifacts/2",
+        "Onelastleaf.PluginSDK.ActionContext.get_config/2",
+        "Onelastleaf.PluginSDK.ActionContext.host_call/2",
+        "Onelastleaf.PluginSDK.ActionContext.invoke_config_function/3",
+        "Onelastleaf.PluginSDK.ActionContext.log/5",
+        "Onelastleaf.PluginSDK.ActionContext.store_artifact/3"
+      ]
     ]
   end
 end

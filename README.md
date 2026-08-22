@@ -17,6 +17,7 @@ mix deps.get
 mix compile
 mix test
 mix format --check-formatted
+mix docs --warnings-as-errors
 ```
 
 `mix compile` builds the library in `_build/`; there is no standalone SDK executable. To make the same Hex archive that would be published, run:
@@ -180,3 +181,8 @@ Use `oll plugin update example.echo` after pushing a new commit to the configure
 ## A useful testing split
 
 Keep action logic in ordinary functions and unit-test those with ExUnit. Test the process boundary separately through oll: the endpoint, handshake, job routing, and stdin behavior only exist when oll owns the plugin process. This keeps most tests fast without pretending that a directly launched escript is a real plugin session.
+
+## License
+
+`onelastleaf_plugin_sdk` is licensed under the GNU General Public License,
+version 3 or (at your option) any later version. See [LICENSE](LICENSE).

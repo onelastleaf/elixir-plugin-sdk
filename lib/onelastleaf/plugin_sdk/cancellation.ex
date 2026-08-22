@@ -1,5 +1,5 @@
 defmodule Onelastleaf.PluginSDK.Cancellation do
-  @moduledoc "Cooperative cancellation state for one job."
+  @moduledoc false
 
   @enforce_keys [:reference, :state]
   defstruct [:reference, :state]
