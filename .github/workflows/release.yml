@@ -1,0 +1,177 @@
+name: Release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hex-release
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: Validate (${{ matrix.elixir }} / OTP ${{ matrix.otp }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - elixir: 1.16.3
+            otp: 26.2.5
+            quality: false
+          - elixir: 1.19.5
+            otp: 28.2
+            quality: true
+
+    steps:
+      - name: Check out release tag
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.event.release.tag_name }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify release identity
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+
+          if [[ ! "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Release tag must be a SemVer tag prefixed with v."
+            exit 1
+          fi
+
+          package_version="$(sed -n 's/^[[:space:]]*@version "\([^"]*\)"[[:space:]]*$/\1/p' mix.exs)"
+          if [[ -z "$package_version" || "$RELEASE_TAG" != "v$package_version" ]]; then
+            echo "::error::Release tag $RELEASE_TAG does not match package version $package_version."
+            exit 1
+          fi
+
+          tag_commit="$(git rev-list -n 1 "$RELEASE_TAG")"
+          if [[ "$(git rev-parse HEAD)" != "$tag_commit" ]]; then
+            echo "::error::Checked-out commit does not match release tag $RELEASE_TAG."
+            exit 1
+          fi
+
+          if ! git merge-base --is-ancestor "$tag_commit" refs/remotes/origin/main; then
+            echo "::error::Release tag commit is not contained in main."
+            exit 1
+          fi
+
+          if ! grep -Fq "## $package_version - " CHANGELOG.md; then
+            echo "::error::CHANGELOG.md has no section for $package_version."
+            exit 1
+          fi
+
+      - name: Set up Elixir and Erlang/OTP
+        uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1
+        with:
+          elixir-version: ${{ matrix.elixir }}
+          otp-version: ${{ matrix.otp }}
+
+      - name: Install Hex
+        run: mix local.hex 2.5.1 --force
+
+      - name: Install dependencies
+        run: mix deps.get --check-locked
+
+      - name: Check for unused dependencies
+        if: matrix.quality
+        run: mix deps.unlock --check-unused
+
+      - name: Check formatting
+        if: matrix.quality
+        run: mix format --check-formatted
+
+      - name: Compile with warnings as errors
+        run: mix compile --warnings-as-errors
+
+      - name: Run tests with warnings as errors
+        run: mix test --warnings-as-errors
+
+      - name: Check dependency cycles
+        if: matrix.quality
+        run: mix xref graph --format cycles --fail-above 0
+
+      - name: Build documentation with warnings as errors
+        if: matrix.quality
+        run: mix docs --warnings-as-errors
+
+      - name: Build Hex package
+        if: matrix.quality
+        run: mix hex.build --output "${RUNNER_TEMP}/onelastleaf_plugin_sdk.tar"
+
+  publish:
+    name: Publish to Hex
+    needs: validate
+    runs-on: ubuntu-latest
+    environment:
+      name: hex
+      url: https://hex.pm/packages/onelastleaf_plugin_sdk
+
+    steps:
+      - name: Check out release tag
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.event.release.tag_name }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify release identity
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+
+          if [[ ! "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Release tag must be a SemVer tag prefixed with v."
+            exit 1
+          fi
+
+          package_version="$(sed -n 's/^[[:space:]]*@version "\([^"]*\)"[[:space:]]*$/\1/p' mix.exs)"
+          if [[ -z "$package_version" || "$RELEASE_TAG" != "v$package_version" ]]; then
+            echo "::error::Release tag $RELEASE_TAG does not match package version $package_version."
+            exit 1
+          fi
+
+          tag_commit="$(git rev-list -n 1 "$RELEASE_TAG")"
+          if [[ "$(git rev-parse HEAD)" != "$tag_commit" ]]; then
+            echo "::error::Checked-out commit does not match release tag $RELEASE_TAG."
+            exit 1
+          fi
+
+          if ! git merge-base --is-ancestor "$tag_commit" refs/remotes/origin/main; then
+            echo "::error::Release tag commit is not contained in main."
+            exit 1
+          fi
+
+          if ! grep -Fq "## $package_version - " CHANGELOG.md; then
+            echo "::error::CHANGELOG.md has no section for $package_version."
+            exit 1
+          fi
+
+      - name: Set up Elixir and Erlang/OTP
+        uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1
+        with:
+          elixir-version: 1.19.5
+          otp-version: 28.2
+
+      - name: Install Hex
+        run: mix local.hex 2.5.1 --force
+
+      - name: Install dependencies
+        run: mix deps.get --check-locked
+
+      - name: Compile with warnings as errors
+        run: mix compile --warnings-as-errors
+
+      - name: Publish package and HexDocs
+        env:
+          HEX_API_KEY: ${{ secrets.HEX_API_KEY }}
+        run: mix hex.publish --yes
